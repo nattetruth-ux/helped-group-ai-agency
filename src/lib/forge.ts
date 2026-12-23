@@ -1,6 +1,7 @@
 import { createClient, type User } from '@supabase/supabase-js'
-const url = import.meta.env.VITE_SUPABASE_URL || 'https://rizdvksbhfcjbbzxxjpc.supabase.co'
-const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_YE3goNNutyXf0KK4NCu3Jg_buz7_iHP'
+const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env
+const url = env?.VITE_SUPABASE_URL || 'https://rizdvksbhfcjbbzxxjpc.supabase.co'
+const key = env?.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_YE3goNNutyXf0KK4NCu3Jg_buz7_iHP'
 export const forge = createClient(url, key)
 export async function getOrCreateWorkspace(user: User) {
  const p = await forge.from('profiles').upsert({id:user.id,display_name:user.user_metadata?.full_name || user.email?.split('@')[0] || 'Helped Group user'},{onConflict:'id'})
