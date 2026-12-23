@@ -1,24 +1,49 @@
 import { useEffect, useMemo, useState } from 'react'
+import { forge, getOrCreateWorkspace, loadAgencyData } from './lib/forge'
+import type { User } from '@supabase/supabase-js'
 import { Activity, ArrowUpRight, Building2, CheckCircle2, ChevronRight, CircleHelp, Command, LayoutDashboard, Mail, Menu, Plus, Search, Settings2, ShieldCheck, Sparkles, Target, WandSparkles, X, Globe, ClipboardCheck, Send, Trash2, ExternalLink } from 'lucide-react'
 
-type Prospect={id:number;name:string;website:string;industry:string;status:string;email:string}
+type Prospect={id:string|number;name:string;website:string;industry:string;status:string;email:string}
 type Preview={business:string;industry:string;offer:string;headline:string}
-type Draft={id:number;company:string;email:string;subject:string;body:string;status:string}
+type Draft={id:string|number;company:string;email:string;subject:string;body:string;status:string}
 const nav=[{label:'Overview',icon:LayoutDashboard},{label:'Prospects',icon:Target},{label:'Website Studio',icon:WandSparkles},{label:'Outreach',icon:Mail},{label:'Approvals',icon:ShieldCheck},{label:'Settings',icon:Settings2}]
 const stages=[{n:'01',title:'Discover businesses',body:'Find suitable companies and collect public business information.',icon:Search},{n:'02',title:'Audit their website',body:'Review design, clarity, mobile experience and conversion opportunities.',icon:Activity},{n:'03',title:'Build a private preview',body:'Create a tailored concept for internal review before sharing.',icon:Sparkles},{n:'04',title:'Approve and contact',body:'Review the work and prepare an individually relevant message.',icon:CheckCircle2}]
 const initialProspects:Prospect[]=[]
 function readStore<T>(key:string,fallback:T):T{try{const raw=localStorage.getItem(key);return raw?JSON.parse(raw) as T:fallback}catch{return fallback}}
 export default function App(){
  const [active,setActive]=useState('Overview'),[menu,setMenu]=useState(false),[showInfo,setShowInfo]=useState(false)
- const [prospects,setProspects]=useState<Prospect[]>(()=>readStore('hg-agency-prospects',initialProspects)),[query,setQuery]=useState(''),[industry,setIndustry]=useState('Commercial cleaning')
+ const [prospects,setProspects]=useState<Prospect[]>([]),[query,setQuery]=useState(''),[industry,setIndustry]=useState('Commercial cleaning')
  const [company,setCompany]=useState(''),[website,setWebsite]=useState(''),[email,setEmail]=useState('')
- const [preview,setPreview]=useState<Preview|null>(()=>readStore('hg-agency-preview',null)),[offer,setOffer]=useState('Website redesign and lead conversion')
- const [drafts,setDrafts]=useState<Draft[]>(()=>readStore('hg-agency-drafts',[])),[draftCompany,setDraftCompany]=useState(''),[draftEmail,setDraftEmail]=useState(''),[draftBody,setDraftBody]=useState('')
+ const [preview,setPreview]=useState<Preview|null>(null),[offer,setOffer]=useState('Website redesign and lead conversion')
+ const [drafts,setDrafts]=useState<Draft[]>([]),[draftCompany,setDraftCompany]=useState(''),[draftEmail,setDraftEmail]=useState(''),[draftBody,setDraftBody]=useState('')
  const [notice,setNotice]=useState('')
  const [approved,setApproved]=useState<string[]>([])
- useEffect(()=>{localStorage.setItem('hg-agency-prospects',JSON.stringify(prospects))},[prospects])
- useEffect(()=>{localStorage.setItem('hg-agency-drafts',JSON.stringify(drafts))},[drafts])
- useEffect(()=>{localStorage.setItem('hg-agency-preview',JSON.stringify(preview))},[preview])
+ const [user,setUser]=useState<User|null>(null),[workspaceId,setWorkspaceId]=useState<string|null>(null),[authEmail,setAuthEmail]=useState(''),[authBusy,setAuthBusy]=useState(false),[backendBusy,setBackendBusy]=useState(true),[backendError,setBackendError]=useState(''),[authNotice,setAuthNotice]=useState('')
+ useEffect(()=>{
+  let alive=true
+  const initialise=async(u:User|null)=>{
+   if(!alive)return
+   setUser(u)
+   if(!u){setWorkspaceId(null);setProspects([]);setDrafts([]);setPreview(null);setBackendBusy(false);return}
+   setBackendBusy(true);setBackendError('')
+   try{
+    const ws=await getOrCreateWorkspace(u)
+    if(!alive)return
+    setWorkspaceId(ws.id)
+    const data=await loadAgencyData(ws.id)
+    if(!alive)return
+    setProspects(data.prospects);setDrafts(data.drafts)
+    if(data.sites[0]){const site=data.sites[0];setPreview({business:site.name,industry:'Website project',offer:site.brief,headline:'A better digital experience for '+site.name})}
+   }catch(e){if(alive)setBackendError(e instanceof Error?e.message:'Could not connect to FORGE.')}
+   finally{if(alive)setBackendBusy(false)}
+  }
+  forge.auth.getSession().then(({data})=>initialise(data.session?.user||null))
+  const {data:{subscription}}=forge.auth.onAuthStateChange((_event,session)=>{void initialise(session?.user||null)})
+  return()=>{alive=false;subscription.unsubscribe()}
+ },[])
+ const sendSignIn=async()=>{if(!authEmail.trim())return;setAuthBusy(true);setBackendError('');setAuthNotice('');const {error}=await forge.auth.signInWithOtp({email:authEmail.trim(),options:{emailRedirectTo:window.location.origin}});setAuthBusy(false);if(error)setBackendError(error.message);else setAuthNotice('A secure sign-in link has been sent. Open it on this device.')}
+ const reloadData=async()=>{if(!workspaceId)return;try{const data=await loadAgencyData(workspaceId);setProspects(data.prospects);setDrafts(data.drafts)}catch(e){setBackendError(e instanceof Error?e.message:'Could not refresh FORGE data.')}}
+
  const filtered=useMemo(()=>prospects.filter(p=>(p.name+' '+p.industry+' '+p.website).toLowerCase().includes(query.toLowerCase())),[prospects,query])
  const pending=prospects.filter(p=>p.status==='Needs review').length+drafts.filter(d=>d.status==='Needs approval').length
  const addProspect=()=>{if(!company.trim()||!website.trim())return;setProspects(v=>[{id:Date.now(),name:company.trim(),website:website.trim(),industry,status:'Needs review',email:email.trim()},...v]);setCompany('');setWebsite('');setEmail('');setNotice('Prospect added to your local workspace for review.')}
